@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
         root.addView(soundBox);
 
         addButton(root, "Be Aware (level 4)", 4, "activity");
+        addButton(root, "Post alert notification (level 4)", 4, "service");
         addButton(root, "Be Ready (level 5)", 5, "activity");
         addButton(root, "Take Action (level 6)", 6, "activity");
         addButton(root, "Post alert notification (level 6)", 6, "service");

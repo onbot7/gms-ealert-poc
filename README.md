@@ -49,7 +49,7 @@ The app is signed with that key. Use your own key for a real release.
 1. Open "EAlert Trigger".
 2. Set the magnitude, place, and epicenter.
 3. Turn sound on or off (experimental).
-4. Tap "Be Aware (level 4)".
+4. Tap "Be Aware (level 4)" for the full screen, or "Post alert notification (level 4)" for the notification.
 
 The app asks for root. It extracts the Play Services dex files on the first run.
 The first run takes a few seconds.
