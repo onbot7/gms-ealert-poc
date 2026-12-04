@@ -1,3 +1,5 @@
+> [!NOTE]
+> This code was generated with the assistance of AI and may contain errors. 
 # Google Earthquake Alert POC
 
 This app opens Google's real earthquake alert screen on a rooted Android phone.
