@@ -12,11 +12,7 @@ This code was generated with the assistance of AI and may contain errors.
 
 ## Screenshots
 
-![Take Action alert](docs/screenshot-take-action.png)
-
-![Safety info screen](docs/screenshot-safety.png)
-
-![App controls](docs/screenshot-app.png)
+![App controls, take action alert, and safety info](docs/screenshots.png)
 
 ## Download
 
