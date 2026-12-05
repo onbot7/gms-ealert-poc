@@ -21,6 +21,8 @@ public final class EAlert {
     private static final String ARGS_CLASS = "com.google.android.location.quake.ealert.ux.EAlertUxArgs";
     private static final String EXTRA = "EALERT_TAKE_ACTION_ARGS";
     private static final String INFO_ACTIVITY = "com.google.android.gms.location.ealert.ux.info.EAlertInfoActivity";
+    private static final String SAFETY_ACTIVITY = "com.google.android.location.ealert.ux.EAlertSafetyInfoActivity";
+    private static final String SAFETY_ACTION = "com.google.android.location.ealert.ux.EALERT_SAFETY_INFO";
     private static final String DISPLAY_SERVICE = "com.google.android.gms.chimera.UiIntentOperationService";
     private static final String OP_Class = ".location.ealert.alert.ui.EAlertDisplayIntentOperation";
     private static final String OP_CATEGORY = "targeted_intent_op_prefix:" + OP_Class;
@@ -57,7 +59,20 @@ public final class EAlert {
         }
         if (quiet) sound = false;
 
-        Object args = buildArgs(level, magnitude, place, lat, lng, sound);
+        // Older builds (e.g. GMS 25.26.35) have no EAlertInfoActivity. They use
+        // EAlertSafetyInfoActivity, which only shows the take-action screen for
+        // alertUi == 5 with EALERT_UX_EXTRA=EALERT_DISPLAY (verified on emulator).
+        // The take-action alertUi value changed between builds: the 18-arg
+        // schema (GMS 25.26.35) wants 5, newer 24-arg builds (26.46.33 and
+        // 26.48.31, both verified by dexdump) want 6. manualArgs applies the
+        // per-schema value. On 24-arg builds the alertUi enum is exactly
+        // 4=BE_AWARE, 5=BE_READY, 6=TAKE_ACTION (dvqz.a in 26.48.31), so
+        // levels pass through there. On the 18-arg schema level 5 maps to 6
+        // as a placeholder (its safety page looks the same; exact value not
+        // yet confirmed for that build).
+        boolean hasInfoActivity = hasClass(INFO_ACTIVITY);
+        int alertUi = level;
+        Object args = buildArgs(alertUi, magnitude, place, lat, lng, sound);
         System.out.println("args=" + args);
         System.out.println("level=" + level + " mode=" + mode + " mag=" + magnitude
                 + " place=" + place + " sound=" + sound + " lat=" + lat + " lng=" + lng);
@@ -85,6 +100,17 @@ public final class EAlert {
             intent.setAction(action != null ? action : DISPLAY_ACTION);
             intent.setComponent(new ComponentName(GMS, component != null ? component : DISPLAY_SERVICE));
             intent.addCategory(OP_CATEGORY);
+        } else if (component == null && (level >= 6 || !hasInfoActivity)) {
+            // Safety activity path: the safety activity picks the screen from
+            // EALERT_UX_EXTRA (EALERT_DISPLAY requires alertUi == 5). Take
+            // action always uses this path. On GMS 26.48.31 the built-in demo
+            // launches EAlertSafetyInfoActivity for take action, while
+            // EAlertInfoActivity shows the safety page for alertUi 5 and 6
+            // (both verified on a phone, 2026-12-05).
+            intent.setAction(action != null ? action : SAFETY_ACTION);
+            intent.setComponent(new ComponentName(GMS, SAFETY_ACTIVITY));
+            intent.setFlags(0x10008000);
+            intent.putExtra("EALERT_UX_EXTRA", level >= 6 ? "EALERT_DISPLAY" : "EALERT_SAFETY_RT");
         } else {
             intent.setAction(action != null ? action : INFO_ACTION);
             intent.setComponent(new ComponentName(GMS, component != null ? component : INFO_ACTIVITY));
@@ -179,21 +205,68 @@ public final class EAlert {
         List<Object> rings = new ArrayList<>();
 
         Class<?> argsCls = Class.forName(ARGS_CLASS);
-        Constructor<?> c = argsCls.getConstructor(
-                long.class, latLng, float.class, latLng, double.class, boolean.class, String.class,
-                long.class, long.class, int.class, int.class, int.class, String.class,
-                boolean.class, boolean.class, boolean.class, List.class, List.class, List.class,
-                boolean.class, boolean.class, int.class, int.class, int.class);
         long now = System.currentTimeMillis();
+        double distKm = haversineKm(lat, lng, lat + 0.15, lng + 0.15);
+
+        // 24-arg schema (GMS 26.46.33, verified by dexdump and toString):
+        // isTestAlert=false for the real alert; useSound/useVibration follow
+        // the sound option; earthquakeDetectionOn=true, ringerSetToVibrate=false,
+        // showMagnitude=true match the production builder values.
+        try {
+            Constructor<?> c24 = argsCls.getConstructor(
+                    long.class, latLng, float.class, latLng, double.class, boolean.class,
+                    String.class, long.class, long.class, int.class, int.class, int.class,
+                    String.class, boolean.class, boolean.class, boolean.class,
+                    List.class, List.class, List.class, boolean.class, boolean.class,
+                    int.class, int.class, int.class);
+            return c24.newInstance(
+                    now / 1000L - 30L, epicenter, magnitude, user, distKm, false,
+                    "Test Ealert", now, 180000L, level, 2, 1, place,
+                    true, false, true, rings, new ArrayList<>(), new ArrayList<>(),
+                    sound, sound, 0, 0, 0);
+        } catch (NoSuchMethodException ignored) {
+            // Older schema. Fall through.
+        }
+
+        // 18-arg schema (GMS 25.26.35, verified on the emulator):
+        // g=isTestAlert=false, p=earthquakeDetectionOn=true,
+        // q=ringerSetToVibrate=false, r=showMagnitude=true.
+        try {
+            Constructor<?> c18 = argsCls.getConstructor(
+                    long.class, latLng, float.class, latLng, double.class, List.class,
+                    boolean.class, String.class, long.class, long.class, int.class,
+                    List.class, int.class, int.class, String.class, boolean.class,
+                    boolean.class, boolean.class);
+            int alertUi18 = level >= 6 ? 5 : level == 5 ? 6 : level;
+            return c18.newInstance(
+                    now / 1000L - 30L, epicenter, magnitude, user, distKm, rings, false,
+                    "Test Ealert", now, 180000L, alertUi18, new ArrayList<>(), 2, 1, place,
+                    true, false, true);
+        } catch (NoSuchMethodException ignored) {
+            // Legacy count-based construction below.
+        }
+
         // Levels 4/5 get sound from the notification channel; level 6 uses the
         // siren/vibration tasks. Sound off selects the silent update channel.
         boolean alertChannel = sound && level < 6;
         boolean siren = sound && level >= 6;
-        return c.newInstance(
-                now / 1000L - 30L, epicenter, magnitude, user, 0.0d, true, "Test Ealert",
-                now, 180000L, level, 2, 1, place,
-                alertChannel, false, true, rings, new ArrayList<>(), new ArrayList<>(),
-                siren, siren, 0, 0, 0);
+
+        Constructor<?> c = ctor(argsCls, 23);
+        if (c != null) {
+            return c.newInstance(
+                    now / 1000L - 30L, epicenter, magnitude, user, 0.0d, true, "Test Ealert",
+                    now, 180000L, level, 2, 1, place,
+                    alertChannel, false, true, rings, new ArrayList<>(), new ArrayList<>(),
+                    siren, siren, 0, 0, 0);
+        }
+        c = ctor(argsCls, 18);
+        if (c != null) {
+            return c.newInstance(
+                    now / 1000L - 30L, epicenter, magnitude, user, 0.0d, rings, true,
+                    "Test Ealert", now, 180000L, level, new ArrayList<>(), 2, 1, place,
+                    sound, sound, true);
+        }
+        throw new NoSuchMethodException("no known EAlertUxArgs constructor");
     }
 
     private static void dumpFields(Object o) throws Exception {
@@ -273,5 +346,30 @@ public final class EAlert {
             }
         }
         throw new RuntimeException("could not start service", last);
+    }
+
+    private static boolean hasClass(String name) {
+        try {
+            Class.forName(name);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static double haversineKm(double lat1, double lng1, double lat2, double lng2) {
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return 6371.0 * 2 * Math.asin(Math.sqrt(a));
+    }
+
+    private static Constructor<?> ctor(Class<?> cls, int count) {
+        for (Constructor<?> k : cls.getConstructors()) {
+            if (k.getParameterTypes().length == count) return k;
+        }
+        return null;
     }
 }

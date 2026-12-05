@@ -1,4 +1,6 @@
+local.properties
+.gradle/
 build/
-ealert.apk
-ealert.apk.idsig
-debug.keystore
+app/build/
+*.apk
+*.idsig
